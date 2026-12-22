@@ -1,1 +1,18 @@
-
+{
+  "name": "Exchanger Binance Woeng_Changer",
+  "short_name": "Woeng_Changer",
+  "description": "Aplikasi Jurnal & Dashboard P2P USDT/IDR",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0c2340",
+  "theme_color": "#0c2340",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
