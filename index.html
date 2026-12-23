@@ -219,6 +219,7 @@
   <main>
     <div class="toolbar">
       <select id="month"></select>
+      <button id="binanceSyncBtn" class="btn success" onclick="syncBinance()">⚡ Tarik Order Binance</button>
       <button id="syncBtn" class="btn secondary" onclick="load()">↻ Sinkronkan</button>
       <button id="pdfOpenBtn" class="btn secondary" onclick="report()">▤ Cetak PDF</button>
     </div>
@@ -787,6 +788,31 @@
         message('Gagal: ' + errMsg(e));
       } finally {
         if (syncBtn) syncBtn.disabled = false;
+      }
+    }
+
+    async function syncBinance() {
+      const btn = $('binanceSyncBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Menarik dari Binance…';
+      }
+      const m = $('month').value;
+      message('Menghubungi Binance API…');
+      try {
+        const r = await call('syncBinance', { month: m });
+        if (!r.ok) throw new Error(r.error || 'Gagal sinkronisasi Binance.');
+        applyStateFromResponse(r, m);
+        message('Tersinkron Binance · ' + new Date().toLocaleTimeString('id-ID'));
+        notify(r.message);
+      } catch (e) {
+        message('Gagal Binance: ' + errMsg(e));
+        notify(errMsg(e), true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '⚡ Tarik Order Binance';
+        }
       }
     }
 
