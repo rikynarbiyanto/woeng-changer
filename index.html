@@ -792,16 +792,37 @@
     }
 
     async function syncBinance() {
+      const WORKER_URL = 'https://binance-relay-wc.rikywoengdjantoe.workers.dev';
+      const MONTH_MAP = {
+        'Desember 2026': [2026, 11], 'Januari 2027': [2027, 0], 'Februari 2027': [2027, 1],
+        'Maret 2027': [2027, 2], 'April 2027': [2027, 3], 'Mei 2027': [2027, 4],
+        'Juni 2027': [2027, 5], 'Juli 2027': [2027, 6], 'Agustus 2027': [2027, 7],
+        'September 2027': [2027, 8], 'Oktober 2027': [2027, 9], 'November 2027': [2027, 10],
+        'Desember 2027': [2027, 11]
+      };
+    
       const btn = $('binanceSyncBtn');
       if (btn) {
         btn.disabled = true;
         btn.textContent = '⏳ Menarik dari Binance…';
       }
       const m = $('month').value;
-      message('Menghubungi Binance API…');
+      const ym = MONTH_MAP[m];
+      message('Menghubungi Binance via Edge Indonesia…');
+    
       try {
-        const r = await call('syncBinance', { month: m });
-        if (!r.ok) throw new Error(r.error || 'Gagal sinkronisasi Binance.');
+        if (!ym) throw new Error('Bulan tidak dikenali.');
+        const startTime = new Date(ym[0], ym[1], 1, 0, 0, 0).getTime();
+        const endTime = Math.min(Date.now(), new Date(ym[0], ym[1] + 1, 0, 23, 59, 59).getTime());
+    
+        const wResp = await fetch(`${WORKER_URL}?startTime=${startTime}&endTime=${endTime}`);
+        const wData = await wResp.json();
+        if (!wData.ok) throw new Error(wData.msg || 'Gagal mengambil data dari Binance.');
+    
+        message('Menyimpan order baru ke Google Sheets…');
+        const r = await call('syncBinance', { month: m, orders: wData.orders || [] });
+        if (!r.ok) throw new Error(r.error || 'Gagal menyimpan ke spreadsheet.');
+    
         applyStateFromResponse(r, m);
         message('Tersinkron Binance · ' + new Date().toLocaleTimeString('id-ID'));
         notify(r.message);
