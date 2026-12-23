@@ -219,7 +219,8 @@
   <main>
     <div class="toolbar">
       <select id="month"></select>
-      <button id="binanceSyncBtn" class="btn success" onclick="syncBinance()">⚡ Tarik Order Binance</button>
+      <input id="binanceCsvInput" type="file" accept=".csv,text/csv" class="hidden" onchange="handleBinanceCsv(this)">
+      <button id="binanceSyncBtn" class="btn success" onclick="$('binanceCsvInput').click()">📥 Impor CSV Binance</button>
       <button id="syncBtn" class="btn secondary" onclick="load()">↻ Sinkronkan</button>
       <button id="pdfOpenBtn" class="btn secondary" onclick="report()">▤ Cetak PDF</button>
     </div>
@@ -683,7 +684,7 @@
       el.classList.toggle('error', isError);
       el.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
     }
 
     function switchTab(tab) {
@@ -718,7 +719,6 @@
         return;
       }
 
-      // Muat cepat dari cache lokal jika ada
       const cachedMonths = JSON.parse(localStorage.getItem(STORAGE_CACHE_PREFIX + 'months') || '[]');
       if (cachedMonths.length) {
         allMonths = cachedMonths;
@@ -791,50 +791,130 @@
       }
     }
 
-    async function syncBinance() {
-      const WORKER_URL = 'https://binance-relay-wc.rikywoengdjantoe.workers.dev';
-      const MONTH_MAP = {
-        'Desember 2026': [2026, 11], 'Januari 2027': [2027, 0], 'Februari 2027': [2027, 1],
-        'Maret 2027': [2027, 2], 'April 2027': [2027, 3], 'Mei 2027': [2027, 4],
-        'Juni 2027': [2027, 5], 'Juli 2027': [2027, 6], 'Agustus 2027': [2027, 7],
-        'September 2027': [2027, 8], 'Oktober 2027': [2027, 9], 'November 2027': [2027, 10],
-        'Desember 2027': [2027, 11]
-      };
-    
-      const btn = $('binanceSyncBtn');
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = '⏳ Menarik dari Binance…';
-      }
-      const m = $('month').value;
-      const ym = MONTH_MAP[m];
-      message('Menghubungi Binance via Edge Indonesia…');
-    
-      try {
-        if (!ym) throw new Error('Bulan tidak dikenali.');
-        const startTime = new Date(ym[0], ym[1], 1, 0, 0, 0).getTime();
-        const endTime = Math.min(Date.now(), new Date(ym[0], ym[1] + 1, 0, 23, 59, 59).getTime());
-    
-        const wResp = await fetch(`${WORKER_URL}?startTime=${startTime}&endTime=${endTime}`);
-        const wData = await wResp.json();
-        if (!wData.ok) throw new Error(wData.msg || 'Gagal mengambil data dari Binance.');
-    
-        message('Menyimpan order baru ke Google Sheets…');
-        const r = await call('syncBinance', { month: m, orders: wData.orders || [] });
-        if (!r.ok) throw new Error(r.error || 'Gagal menyimpan ke spreadsheet.');
-    
-        applyStateFromResponse(r, m);
-        message('Tersinkron Binance · ' + new Date().toLocaleTimeString('id-ID'));
-        notify(r.message + (wData.debug ? ` (${wData.debug})` : ''));
-      } catch (e) {
-        message('Gagal Binance: ' + errMsg(e));
-        notify(errMsg(e), true);
-      } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = '⚡ Tarik Order Binance';
+    /* ========================================================================
+       IMPOR OTOMATIS RIWAYAT ORDER C2C BINANCE VIA FILE CSV
+       ======================================================================== */
+    function parseCsvLine(line, delim) {
+      const res = [];
+      let cur = '', inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (ch === delim && !inQuotes) {
+          res.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
         }
       }
+      res.push(cur.trim());
+      return res;
+    }
+
+    async function handleBinanceCsv(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const btn = $('binanceSyncBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Membaca CSV…'; }
+
+      try {
+        const text = await file.text();
+        const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+        if (lines.length < 2) throw new Error('File CSV kosong atau tidak terbaca.');
+
+        let headerIdx = 0;
+        for (let i = 0; i < Math.min(15, lines.length); i++) {
+          const low = lines[i].toLowerCase();
+          if ((low.includes('nomor pesanan') || low.includes('order number')) &&
+              (low.includes('harga total') || low.includes('total price'))) {
+            headerIdx = i;
+            break;
+          }
+        }
+
+        const delim = lines[headerIdx].includes(';') ? ';' : ',';
+        const headers = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^\uFEFF/, '').toLowerCase());
+
+        const findCol = (exactList, partialList) => {
+          let idx = headers.findIndex(h => exactList.includes(h));
+          if (idx === -1) idx = headers.findIndex(h => partialList.some(k => h.includes(k)));
+          return idx;
+        };
+
+        const idxOrderNo = findCol(['nomor pesanan', 'order number'], ['nomor pesanan', 'order number']);
+        const idxType = findCol(['jenis pesanan', 'order type'], ['jenis pesanan', 'order type', 'type']);
+        const idxAsset = findCol(['aset', 'asset'], ['aset', 'asset']);
+        const idxFiat = findCol(['jenis fiat', 'fiat', 'fiat type'], ['fiat']);
+        const idxTotal = findCol(['harga total', 'total price'], ['harga total', 'total price']);
+        const idxPrice = findCol(['harga', 'price'], ['harga', 'price']);
+        const idxStatus = findCol(['status'], ['status']);
+        const idxTime = findCol(['waktu dibuat', 'created time'], ['waktu', 'time', 'tanggal']);
+        const idxCounterparty = findCol(['pihak lawan', 'counterparty'], ['pihak lawan', 'counterparty', 'mitra']);
+        const idxPay = findCol(['metode pembayaran', 'payment method'], ['pembayaran', 'payment', 'bank']);
+
+        if (idxOrderNo === -1 || idxTotal === -1 || idxPrice === -1) {
+          throw new Error('Header CSV tidak dikenali. Pastikan mengunduh format CSV dari Riwayat Order C2C Binance.');
+        }
+
+        const orders = [];
+        for (let i = headerIdx + 1; i < lines.length; i++) {
+          const cols = parseCsvLine(lines[i], delim);
+          if (cols.length < 6) continue;
+
+          const statusStr = idxStatus !== -1 ? cols[idxStatus].toLowerCase() : '';
+          if (!statusStr.includes('completed') && !statusStr.includes('selesai')) continue;
+
+          const assetStr = idxAsset !== -1 ? cols[idxAsset].toUpperCase() : 'USDT';
+          const fiatStr = idxFiat !== -1 ? cols[idxFiat].toUpperCase() : 'IDR';
+          if (assetStr !== 'USDT' || fiatStr !== 'IDR') continue;
+
+          const typeRaw = idxType !== -1 ? cols[idxType].toLowerCase() : '';
+          const typeLabel = (typeRaw.includes('sell') || typeRaw.includes('jual')) ? 'Jual USDT' : 'Beli USDT';
+
+          const totalPrice = Number(String(cols[idxTotal] || '0').replace(/[^0-9.]/g, ''));
+          const unitPrice = Number(String(cols[idxPrice] || '0').replace(/[^0-9.]/g, ''));
+          const rawDateStr = idxTime !== -1 ? cols[idxTime].trim() : '';
+          const dt = new Date(rawDateStr.replace(' ', 'T') + (rawDateStr.includes('+') || rawDateStr.includes('Z') ? '' : '+07:00'));
+
+          const payRaw = idxPay !== -1 ? cols[idxPay] : 'SeaBank';
+          const bankClean = /seabank/i.test(payRaw) ? 'SeaBank' : (payRaw || 'SeaBank');
+
+          orders.push({
+            orderNumber: String(cols[idxOrderNo] || '').replace(/[^0-9]/g, ''),
+            type: typeLabel,
+            totalPrice,
+            unitPrice,
+            createTime: isNaN(dt.getTime()) ? 0 : dt.getTime(),
+            counterparty: idxCounterparty !== -1 ? cols[idxCounterparty] : 'Mitra Binance',
+            bank: bankClean
+          });
+        }
+
+        if (!orders.length) throw new Error('Tidak ditemukan order USDT/IDR berstatus Completed dalam file CSV.');
+
+        if (btn) btn.textContent = `⏳ Menyinkronkan ${orders.length} order…`;
+        const m = $('month').value;
+        const r = await call('importCsv', { month: m, orders });
+        if (!r.ok) throw new Error(r.error || 'Gagal mengimpor CSV.');
+
+        applyStateFromResponse(r, m);
+        message('Sinkron CSV · ' + new Date().toLocaleTimeString('id-ID'));
+        notify(r.message);
+      } catch (e) {
+        notify(errMsg(e), true);
+      } finally {
+        input.value = '';
+        if (btn) { btn.disabled = false; btn.textContent = '📥 Impor CSV Binance'; }
+      }
+    }
+
+    /* ========================================================================
+       [DINONAKTIFKAN] FUNGSI TARIK LANGSUNG VIA BINANCE API KEY (CADANGAN)
+       ======================================================================== */
+    async function syncBinance() {
+      notify('Fitur tarik API langsung dinonaktifkan. Gunakan tombol Impor CSV Binance.', true);
     }
 
     function formatCardVal(raw, isCurrency = false) {
