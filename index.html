@@ -825,7 +825,7 @@
     
         applyStateFromResponse(r, m);
         message('Tersinkron Binance · ' + new Date().toLocaleTimeString('id-ID'));
-        notify(r.message);
+        notify(r.message + (wData.debug ? ` (${wData.debug})` : ''));
       } catch (e) {
         message('Gagal Binance: ' + errMsg(e));
         notify(errMsg(e), true);
