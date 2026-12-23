@@ -150,6 +150,7 @@
     .hidden{display:none!important}
     .empty{text-align:center;color:var(--muted);padding:24px}
     .receipt-preview{max-width:100%;max-height:240px;display:block;border-radius:10px;margin-top:8px}
+    .receipt-modal-img{max-width:100%;max-height:68vh;display:block;margin:0 auto;border-radius:10px;border:1px solid var(--border)}
 
     .calc-result{background:var(--blue-soft);border:1px solid var(--border);border-radius:12px;padding:14px;margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
     .calc-item small{display:block;font-size:11px;color:var(--muted);font-weight:600}
@@ -353,15 +354,15 @@
       <section class="panel" id="journalSection">
         <div class="listhead">
           <h2>Jurnal transaksi</h2>
-          <input id="search" placeholder="Cari mitra, ID, bank…" oninput="filterLocal()">
+          <input id="search" placeholder="Cari mitra, ID, bank…" oninput="filterLocal(true)">
         </div>
         <div class="filter-bar">
-          <button type="button" class="fchip active" onclick="setQuickFilter('ALL', this)">Semua</button>
-          <button type="button" class="fchip" onclick="setQuickFilter('TODAY', this)">Hari Ini</button>
-          <button type="button" class="fchip" onclick="setQuickFilter('BUY', this)">Beli USDT</button>
-          <button type="button" class="fchip" onclick="setQuickFilter('SELL', this)">Jual USDT</button>
-          <button type="button" class="fchip" onclick="setQuickFilter('PENDING', this)">Belum Selesai</button>
-          <button type="button" class="fchip" onclick="setQuickFilter('WARN', this)">Beda Nama</button>
+          <button type="button" class="fchip active" data-filter="ALL" onclick="setQuickFilter('ALL', this)">Semua</button>
+          <button type="button" class="fchip" data-filter="TODAY" onclick="setQuickFilter('TODAY', this)">Hari Ini</button>
+          <button type="button" class="fchip" data-filter="BUY" onclick="setQuickFilter('BUY', this)">Beli USDT</button>
+          <button type="button" class="fchip" data-filter="SELL" onclick="setQuickFilter('SELL', this)">Jual USDT</button>
+          <button type="button" class="fchip" data-filter="PENDING" onclick="setQuickFilter('PENDING', this)">Belum Selesai</button>
+          <button type="button" class="fchip" data-filter="WARN" onclick="setQuickFilter('WARN', this)">Beda Nama</button>
         </div>
         <div id="todaySummaryStrip" class="today-strip">
           <span>📅 Hari Ini: <strong>0 order selesai</strong></span>
@@ -550,7 +551,22 @@
       <div class="actions">
         <button id="saveTxBtn" class="btn" onclick="save()">Simpan transaksi</button>
         <button class="btn secondary" onclick="closeForm()">Batal</button>
-        <button id="viewReceipt" type="button" class="btn secondary hidden" onclick="viewReceipt(editingRow)">Lihat bukti</button>
+        <button id="viewReceipt" type="button" class="btn secondary hidden" onclick="viewReceipt(editingRow, this)">Lihat bukti</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL PREVIEW BUKTI TRANSFER (ANTI BLOKIR POPUP HP/PWA) -->
+  <div id="receiptViewModal" class="modalback hidden" onclick="if(event.target===this)closeReceiptViewModal()">
+    <div class="modal modal-lg">
+      <div class="modalhead">
+        <h2 id="receiptViewTitle">🧾 Bukti Transfer</h2>
+        <button type="button" class="closex" onclick="closeReceiptViewModal()">&times;</button>
+      </div>
+      <img id="receiptViewImg" class="receipt-modal-img" alt="Bukti Transfer">
+      <div class="actions">
+        <a id="receiptDownloadLink" class="btn" download="bukti-transfer.jpg">⬇️ Unduh Gambar</a>
+        <button type="button" class="btn secondary" onclick="closeReceiptViewModal()">Tutup</button>
       </div>
     </div>
   </div>
@@ -609,7 +625,7 @@
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=20261223').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=20261223b').then(reg => {
         reg.update();
         reg.onupdatefound = () => {
           const nw = reg.installing;
@@ -630,8 +646,24 @@
     let allMonths = [], currentRows = [], filteredRows = [], editingRow = null, deletingRow = null, hasExistingReceipt = false, preparedReceipt = null;
     let currentDash = {}, currentParams = {}, currentDailyRates = [], currentCashLogs = [], currentStats = {}, currentCloseStatus = {};
     let isSaving = false, activeQuickFilter = 'ALL', dashVisible = true;
-    let currentPage = 1, pageSize = 10;
+    let currentPage = 1, pageSize = 10, activeLoadToken = 0;
     const $ = id => document.getElementById(id);
+
+    function saveMonthCache(monthName, payloadObj) {
+      try {
+        const keepKeys = new Set([
+          STORAGE_CACHE_PREFIX + 'months',
+          STORAGE_CACHE_PREFIX + monthName
+        ]);
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(STORAGE_CACHE_PREFIX) && !keepKeys.has(k)) {
+            localStorage.removeItem(k);
+          }
+        }
+        localStorage.setItem(STORAGE_CACHE_PREFIX + monthName, JSON.stringify(payloadObj));
+      } catch (_) {}
+    }
 
     function getApiConfig() {
       try {
@@ -780,7 +812,7 @@
         let r = await call('init');
         if (!r.ok) throw new Error(r.error || 'Gagal inisialisasi.');
         allMonths = r.months || [];
-        localStorage.setItem(STORAGE_CACHE_PREFIX + 'months', JSON.stringify(allMonths));
+        try { localStorage.setItem(STORAGE_CACHE_PREFIX + 'months', JSON.stringify(allMonths)); } catch (_) {}
         $('month').innerHTML = allMonths.map(m => `<option>${m}</option>`).join('');
         $('month').value = allMonths.includes(r.defaultMonth) ? r.defaultMonth : (allMonths[0] || 'Desember 2026');
         $('month').onchange = load;
@@ -790,7 +822,7 @@
       }
     }
 
-    function applyStateFromResponse(r, m) {
+    function applyStateFromResponse(r, m, resetJournalView = false) {
       currentRows = r.rows || [];
       currentDash = r.dashboard || {};
       currentParams = r.params || {};
@@ -799,13 +831,21 @@
       currentStats = r.stats || {};
       currentCloseStatus = r.closeStatus || {};
 
-      try { localStorage.setItem(STORAGE_CACHE_PREFIX + m, JSON.stringify(r)); } catch (_) {}
+      saveMonthCache(m, r);
+
+      if (resetJournalView) {
+        activeQuickFilter = 'ALL';
+        $('search').value = '';
+        document.querySelectorAll('.fchip').forEach(el => {
+          el.classList.toggle('active', el.getAttribute('data-filter') === 'ALL');
+        });
+      }
 
       updateDashboard();
       updateCalculatorInputs();
       renderDailyRates();
       updateCashBook();
-      filterLocal(false);
+      filterLocal(resetJournalView);
 
       $('paramMonthLabel').textContent = m;
       $('ratesMonthLabel').textContent = m;
@@ -815,22 +855,24 @@
 
     async function load() {
       const syncBtn = $('syncBtn');
+      const token = ++activeLoadToken;
       if (syncBtn) syncBtn.disabled = true;
       const m = $('month').value;
       const cachedRaw = localStorage.getItem(STORAGE_CACHE_PREFIX + m);
       if (cachedRaw) {
-        try { applyStateFromResponse(JSON.parse(cachedRaw), m); } catch (_) {}
+        try { applyStateFromResponse(JSON.parse(cachedRaw), m, true); } catch (_) {}
       }
       message('Sinkronisasi…');
       try {
         let r = await call('list', { month: m });
+        if (token !== activeLoadToken || $('month').value !== m) return;
         if (!r.ok) throw new Error(r.error || 'Gagal memuat data.');
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, false);
         message('Tersinkron · ' + new Date().toLocaleTimeString('id-ID'));
       } catch (e) {
-        message('Gagal: ' + errMsg(e));
+        if (token === activeLoadToken) message('Gagal: ' + errMsg(e));
       } finally {
-        if (syncBtn) syncBtn.disabled = false;
+        if (token === activeLoadToken && syncBtn) syncBtn.disabled = false;
       }
     }
 
@@ -856,6 +898,45 @@
       return res;
     }
 
+    function parseLocalizedNumber(raw) {
+      let s = String(raw || '0').replace(/[^0-9.,-]/g, '').trim();
+      if (!s) return 0;
+      const hasComma = s.includes(',');
+      const hasDot = s.includes('.');
+      if (hasComma && hasDot) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+          s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+          s = s.replace(/,/g, '');
+        }
+      } else if (hasComma) {
+        const parts = s.split(',');
+        s = (parts.length === 2 && parts[1].length <= 4) ? s.replace(',', '.') : s.replace(/,/g, '');
+      } else if (hasDot) {
+        const parts = s.split('.');
+        if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && Number(parts[0]) >= 1)) {
+          s = s.replace(/\./g, '');
+        }
+      }
+      const val = Number(s);
+      return Number.isFinite(val) ? val : 0;
+    }
+
+    function parseBinanceCsvDate(rawDateStr, headerLabel) {
+      const clean = String(rawDateStr || '').trim();
+      if (!clean) return 0;
+      const isoBase = clean.replace(' ', 'T');
+      const hasTz = /(Z|[+-]\d{2}:?\d{2})$/i.test(isoBase);
+      if (hasTz) {
+        const d = new Date(isoBase);
+        return isNaN(d.getTime()) ? 0 : d.getTime();
+      }
+      const isUtcHeader = /utc/i.test(headerLabel || '') && !/utc\s*\+\s*7/i.test(headerLabel || '');
+      const offset = isUtcHeader ? 'Z' : '+07:00';
+      const d = new Date(isoBase + offset);
+      return isNaN(d.getTime()) ? 0 : d.getTime();
+    }
+
     async function handleBinanceCsv(input) {
       const file = input.files && input.files[0];
       if (!file) return;
@@ -878,7 +959,8 @@
         }
 
         const delim = lines[headerIdx].includes(';') ? ';' : ',';
-        const headers = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^\uFEFF/, '').toLowerCase());
+        const rawHeaders = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^\uFEFF/, ''));
+        const headers = rawHeaders.map(h => h.toLowerCase());
 
         const findCol = (exactList, partialList) => {
           let idx = headers.findIndex(h => exactList.includes(h));
@@ -901,6 +983,7 @@
           throw new Error('Header CSV tidak dikenali. Pastikan mengunduh format CSV dari Riwayat Order C2C Binance.');
         }
 
+        const timeHeaderLabel = idxTime !== -1 ? rawHeaders[idxTime] : '';
         const orders = [];
         for (let i = headerIdx + 1; i < lines.length; i++) {
           const cols = parseCsvLine(lines[i], delim);
@@ -916,10 +999,9 @@
           const typeRaw = idxType !== -1 ? cols[idxType].toLowerCase() : '';
           const typeLabel = (typeRaw.includes('sell') || typeRaw.includes('jual')) ? 'Jual USDT' : 'Beli USDT';
 
-          const totalPrice = Number(String(cols[idxTotal] || '0').replace(/[^0-9.]/g, ''));
-          const unitPrice = Number(String(cols[idxPrice] || '0').replace(/[^0-9.]/g, ''));
-          const rawDateStr = idxTime !== -1 ? cols[idxTime].trim() : '';
-          const dt = new Date(rawDateStr.replace(' ', 'T') + (rawDateStr.includes('+') || rawDateStr.includes('Z') ? '' : '+07:00'));
+          const totalPrice = parseLocalizedNumber(cols[idxTotal]);
+          const unitPrice = parseLocalizedNumber(cols[idxPrice]);
+          const createTime = idxTime !== -1 ? parseBinanceCsvDate(cols[idxTime], timeHeaderLabel) : 0;
 
           const payRaw = idxPay !== -1 ? cols[idxPay] : 'SeaBank';
           const bankClean = /seabank/i.test(payRaw) ? 'SeaBank' : (payRaw || 'SeaBank');
@@ -929,7 +1011,7 @@
             type: typeLabel,
             totalPrice,
             unitPrice,
-            createTime: isNaN(dt.getTime()) ? 0 : dt.getTime(),
+            createTime,
             counterparty: idxCounterparty !== -1 ? cols[idxCounterparty] : 'Mitra Binance',
             bank: bankClean
           });
@@ -942,7 +1024,7 @@
         const r = await call('importCsv', { month: m, orders });
         if (!r.ok) throw new Error(r.error || 'Gagal mengimpor CSV.');
 
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, true);
         message('Sinkron CSV · ' + new Date().toLocaleTimeString('id-ID'));
         notify(r.message);
       } catch (e) {
@@ -960,7 +1042,7 @@
       try {
         const r = await call('dedupeMonth', { month: m });
         if (!r.ok) throw new Error(r.error || 'Gagal merapikan duplikat.');
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, false);
         message('Duplikat dibersihkan · ' + new Date().toLocaleTimeString('id-ID'));
         notify(r.message);
       } catch (e) {
@@ -968,13 +1050,6 @@
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '🧹 Rapikan Duplikat'; }
       }
-    }
-
-    /* ========================================================================
-       [DINONAKTIFKAN] FUNGSI TARIK LANGSUNG VIA BINANCE API KEY (CADANGAN)
-       ======================================================================== */
-    async function syncBinance() {
-      notify('Fitur tarik API langsung dinonaktifkan. Gunakan tombol Impor CSV Binance.', true);
     }
 
     function formatCardVal(raw, isCurrency = false) {
@@ -1082,7 +1157,7 @@
         const m = $('month').value;
         const r = await call('adjustUsdtStock', { month: m, targetUsdt });
         if (!r.ok) throw new Error(r.error);
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, false);
         closeUsdtModal();
         notify(r.message);
       } catch (e) {
@@ -1172,7 +1247,7 @@
         const r = await call('recordCashFlow', { month: m, kind: $('cfKind').value, amount, note: $('cfNote').value });
         if (!r.ok) throw new Error(r.error);
         $('cfAmount').value = ''; $('cfNote').value = '';
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, false);
         notify(r.message);
       } catch (e) { notify('Gagal: ' + errMsg(e), true); }
       finally { btn.disabled = false; btn.textContent = '💾 Catat Mutasi Kas'; }
@@ -1183,7 +1258,7 @@
         const m = $('month').value;
         const r = await call('deleteCashFlow', { month: m, id });
         if (!r.ok) throw new Error(r.error);
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, false);
         notify(r.message);
       } catch (e) { notify('Gagal: ' + errMsg(e), true); }
     }
@@ -1513,6 +1588,7 @@
     async function save() {
       if (isSaving) return;
       const saveBtn = $('saveTxBtn');
+      const isNewTx = editingRow === null;
       isSaving = true; saveBtn.disabled = true; saveBtn.textContent = 'Menyimpan…';
       try {
         let receiptPayload = preparedReceipt;
@@ -1529,7 +1605,7 @@
           notes: $('notes').value, status: $('orderStatus').value === 'true', receipt: receiptPayload
         });
         if (!r.ok) throw new Error(r.error);
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, isNewTx);
         closeForm();
         $('receipt').value = ''; preparedReceipt = null;
         message('Tersinkron · ' + new Date().toLocaleTimeString('id-ID'));
@@ -1538,19 +1614,29 @@
       finally { isSaving = false; saveBtn.disabled = false; saveBtn.textContent = 'Simpan transaksi'; }
     }
 
+    function closeReceiptViewModal() {
+      $('receiptViewModal').classList.add('hidden');
+      $('receiptViewImg').removeAttribute('src');
+    }
+
     async function viewReceipt(row, btnEl) {
       const targetRow = Number(row || editingRow);
       if (!targetRow) return;
-      if (btnEl) btnEl.disabled = true;
+      const prevText = btnEl ? btnEl.textContent : '';
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Memuat…'; }
       try {
         let r = await call('getReceipt', { month: $('month').value, row: targetRow });
         if (!r.ok) throw new Error(r.error);
-        let url = 'data:' + r.mimeType + ';base64,' + r.base64;
-        let w = window.open();
-        if (w) w.document.write('<title>' + esc(r.name) + '</title><img style="max-width:100%;height:auto" src="' + url + '">');
-        else { let a = document.createElement('a'); a.href = url; a.download = r.name; a.click(); }
+        const dataUrl = 'data:' + r.mimeType + ';base64,' + r.base64;
+        $('receiptViewTitle').textContent = '🧾 ' + (r.name || 'Bukti Transfer');
+        $('receiptViewImg').src = dataUrl;
+        $('receiptDownloadLink').href = dataUrl;
+        $('receiptDownloadLink').download = r.name || 'bukti-transfer.jpg';
+        $('receiptViewModal').classList.remove('hidden');
       } catch (e) { notify(errMsg(e), true); }
-      finally { if (btnEl) btnEl.disabled = false; }
+      finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = prevText || 'Bukti'; }
+      }
     }
 
     function removeTx(row) {
@@ -1572,7 +1658,7 @@
         const m = $('month').value;
         let r = await call('deleteAndReload', { month: m, row: deletingRow });
         if (!r.ok) throw new Error(r.error);
-        applyStateFromResponse(r, m);
+        applyStateFromResponse(r, m, false);
         closeDeleteModal();
         notify(r.message);
       } catch (e) { notify('Gagal: ' + errMsg(e), true); }
