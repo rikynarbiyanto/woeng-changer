@@ -556,16 +556,19 @@
     </div>
   </div>
 
-  <!-- MODAL PREVIEW BUKTI TRANSFER (ANTI BLOKIR POPUP HP/PWA) -->
+  <!-- MODAL PREVIEW BUKTI TRANSFER (INSTAN CACHE + LOADING STATE) -->
   <div id="receiptViewModal" class="modalback hidden" onclick="if(event.target===this)closeReceiptViewModal()">
     <div class="modal modal-lg">
       <div class="modalhead">
         <h2 id="receiptViewTitle">🧾 Bukti Transfer</h2>
         <button type="button" class="closex" onclick="closeReceiptViewModal()">&times;</button>
       </div>
-      <img id="receiptViewImg" class="receipt-modal-img" alt="Bukti Transfer">
+      <div id="receiptViewLoading" class="empty hidden" style="padding:36px 12px;">
+        ⏳ Mengambil bukti transfer dari Google Drive…
+      </div>
+      <img id="receiptViewImg" class="receipt-modal-img hidden" alt="Bukti Transfer">
       <div class="actions">
-        <a id="receiptDownloadLink" class="btn" download="bukti-transfer.jpg">⬇️ Unduh Gambar</a>
+        <a id="receiptDownloadLink" class="btn hidden" download="bukti-transfer.jpg">⬇️ Unduh Gambar</a>
         <button type="button" class="btn secondary" onclick="closeReceiptViewModal()">Tutup</button>
       </div>
     </div>
@@ -625,7 +628,7 @@
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=20261223b').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=20261223c').then(reg => {
         reg.update();
         reg.onupdatefound = () => {
           const nw = reg.installing;
@@ -642,12 +645,22 @@
     const STORAGE_CFG_KEY = 'wc_pwa_api_cfg_v1';
     const STORAGE_CACHE_PREFIX = 'wc_pwa_cache_';
     const STORAGE_THEME_KEY = 'wc_pwa_theme';
+    const receiptMemoryCache = {};
 
     let allMonths = [], currentRows = [], filteredRows = [], editingRow = null, deletingRow = null, hasExistingReceipt = false, preparedReceipt = null;
     let currentDash = {}, currentParams = {}, currentDailyRates = [], currentCashLogs = [], currentStats = {}, currentCloseStatus = {};
     let isSaving = false, activeQuickFilter = 'ALL', dashVisible = true;
     let currentPage = 1, pageSize = 10, activeLoadToken = 0;
     const $ = id => document.getElementById(id);
+
+    function invalidateReceiptCacheForRow(monthName, rowNum) {
+      if (!rowNum) return;
+      delete receiptMemoryCache[`${monthName}__${rowNum}`];
+      const txObj = currentRows.find(a => Number(a.row) === Number(rowNum));
+      if (txObj && txObj.receiptId) {
+        delete receiptMemoryCache[`id_${String(txObj.receiptId).trim()}`];
+      }
+    }
 
     function saveMonthCache(monthName, payloadObj) {
       try {
@@ -1562,12 +1575,12 @@
 
     async function compressImage(file) {
       const img = await loadImageFromFile(file);
-      const maxW = 850, scale = img.width > maxW ? maxW / img.width : 1;
+      const maxW = 720, scale = img.width > maxW ? maxW / img.width : 1;
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(img.width * scale));
       canvas.height = Math.max(1, Math.round(img.height * scale));
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
       return { fileName: (file.name || 'bukti').replace(/\.[^.]+$/, '') + '.jpg', mimeType: 'image/jpeg', base64: dataUrl.split(',')[1], previewUrl: dataUrl };
     }
 
@@ -1598,6 +1611,9 @@
           receiptPayload = { fileName: res.fileName, mimeType: res.mimeType, base64: res.base64 };
         }
         const m = $('month').value;
+        if (!isNewTx && receiptPayload) {
+          invalidateReceiptCacheForRow(m, editingRow);
+        }
         const r = await call('saveAndReload', {
           month: m, row: editingRow, date: $('date').value, type: $('type').value,
           idr: $('idr').value, rate: $('rate').value, partner: $('partner').value,
@@ -1617,24 +1633,63 @@
     function closeReceiptViewModal() {
       $('receiptViewModal').classList.add('hidden');
       $('receiptViewImg').removeAttribute('src');
+      $('receiptViewImg').classList.add('hidden');
+      $('receiptDownloadLink').classList.add('hidden');
+      $('receiptViewLoading').classList.add('hidden');
     }
 
     async function viewReceipt(row, btnEl) {
       const targetRow = Number(row || editingRow);
       if (!targetRow) return;
+      const m = $('month').value;
+      const txObj = currentRows.find(a => Number(a.row) === targetRow);
+      const receiptId = txObj && txObj.receiptId ? String(txObj.receiptId).trim() : '';
+      const cacheKey = receiptId ? `id_${receiptId}` : `${m}__${targetRow}`;
+
+      // 1. Jika sudah ada di cache memori sesi, tampilkan instan (0 detik)
+      if (receiptMemoryCache[cacheKey]) {
+        const cached = receiptMemoryCache[cacheKey];
+        $('receiptViewTitle').textContent = '🧾 ' + cached.name;
+        $('receiptViewLoading').classList.add('hidden');
+        $('receiptViewImg').src = cached.dataUrl;
+        $('receiptViewImg').classList.remove('hidden');
+        $('receiptDownloadLink').href = cached.dataUrl;
+        $('receiptDownloadLink').download = cached.name;
+        $('receiptDownloadLink').classList.remove('hidden');
+        $('receiptViewModal').classList.remove('hidden');
+        return;
+      }
+
+      // 2. Buka modal seketika dengan indikator loading agar responsif
+      $('receiptViewTitle').textContent = '🧾 Memuat Bukti Transfer…';
+      $('receiptViewImg').classList.add('hidden');
+      $('receiptDownloadLink').classList.add('hidden');
+      $('receiptViewLoading').classList.remove('hidden');
+      $('receiptViewModal').classList.remove('hidden');
+
       const prevText = btnEl ? btnEl.textContent : '';
       if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Memuat…'; }
+
       try {
-        let r = await call('getReceipt', { month: $('month').value, row: targetRow });
+        let r = await call('getReceipt', { month: m, row: targetRow, receiptId });
         if (!r.ok) throw new Error(r.error);
+
         const dataUrl = 'data:' + r.mimeType + ';base64,' + r.base64;
-        $('receiptViewTitle').textContent = '🧾 ' + (r.name || 'Bukti Transfer');
+        const fileName = r.name || 'bukti-transfer.jpg';
+
+        receiptMemoryCache[cacheKey] = { dataUrl, name: fileName };
+
+        $('receiptViewTitle').textContent = '🧾 ' + fileName;
+        $('receiptViewLoading').classList.add('hidden');
         $('receiptViewImg').src = dataUrl;
+        $('receiptViewImg').classList.remove('hidden');
         $('receiptDownloadLink').href = dataUrl;
-        $('receiptDownloadLink').download = r.name || 'bukti-transfer.jpg';
-        $('receiptViewModal').classList.remove('hidden');
-      } catch (e) { notify(errMsg(e), true); }
-      finally {
+        $('receiptDownloadLink').download = fileName;
+        $('receiptDownloadLink').classList.remove('hidden');
+      } catch (e) {
+        closeReceiptViewModal();
+        notify(errMsg(e), true);
+      } finally {
         if (btnEl) { btnEl.disabled = false; btnEl.textContent = prevText || 'Bukti'; }
       }
     }
@@ -1656,6 +1711,7 @@
       btn.disabled = true; btn.textContent = 'Menghapus…';
       try {
         const m = $('month').value;
+        invalidateReceiptCacheForRow(m, deletingRow);
         let r = await call('deleteAndReload', { month: m, row: deletingRow });
         if (!r.ok) throw new Error(r.error);
         applyStateFromResponse(r, m, false);
