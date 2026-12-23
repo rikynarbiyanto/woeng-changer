@@ -113,6 +113,17 @@
     .fchip.active{background:var(--blue);color:#ffffff;border-color:var(--blue)}
     .today-strip{background:var(--blue-soft);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;color:var(--navy);font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 
+    /* Kontrol Jumlah Tampilan & Pagination Jurnal */
+    .page-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:6px 2px;font-size:12px;color:var(--muted)}
+    .page-size-wrap{display:flex;align-items:center;gap:6px;font-weight:650}
+    .page-size-wrap select{width:auto;padding:6px 10px;border-radius:8px;font-size:12px;font-weight:650;cursor:pointer}
+    .pagination-bar{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
+    .pg-btn{border:1px solid var(--border);background:var(--input-bg);color:var(--text);border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;min-width:36px;transition:all .15s}
+    .pg-btn:hover:not(:disabled){background:var(--blue-soft);color:var(--navy);border-color:var(--blue)}
+    .pg-btn.active{background:var(--blue);color:#ffffff;border-color:var(--blue)}
+    .pg-btn:disabled{opacity:.45;cursor:not-allowed}
+    .pg-dots{color:var(--muted);font-size:12px;font-weight:700;padding:0 4px}
+
     .tx{border-radius:12px;padding:12px;margin-top:9px}
     .tx.tx-sell{background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35)}
     .tx.tx-buy{background:rgba(239,68,68,0.11);border:1px solid rgba(239,68,68,0.33)}
@@ -339,7 +350,7 @@
         </section>
       </div>
 
-      <section class="panel">
+      <section class="panel" id="journalSection">
         <div class="listhead">
           <h2>Jurnal transaksi</h2>
           <input id="search" placeholder="Cari mitra, ID, bank…" oninput="filterLocal()">
@@ -356,7 +367,25 @@
           <span>📅 Hari Ini: <strong>0 order selesai</strong></span>
           <span>Volume: <strong>Rp0</strong> · Profit: <strong class="positive">Rp0</strong></span>
         </div>
+
+        <!-- FILTER JUMLAH DATA PER HALAMAN -->
+        <div class="page-toolbar">
+          <div class="page-size-wrap">
+            <label for="pageSizeSelect">Tampilkan:</label>
+            <select id="pageSizeSelect" onchange="changePageSize(this.value)">
+              <option value="10" selected>10 data</option>
+              <option value="25">25 data</option>
+              <option value="50">50 data</option>
+              <option value="100">100 data</option>
+            </select>
+          </div>
+          <span id="journalPageInfo">Menampilkan 0 - 0 dari 0 transaksi</span>
+        </div>
+
         <div id="transactions"><div class="empty">Memuat…</div></div>
+
+        <!-- NAVIGASI HALAMAN 1, 2, 3 DST -->
+        <div id="journalPagination" class="pagination-bar hidden"></div>
       </section>
     </div>
 
@@ -587,9 +616,10 @@
     const STORAGE_CACHE_PREFIX = 'wc_pwa_cache_';
     const STORAGE_THEME_KEY = 'wc_pwa_theme';
 
-    let allMonths = [], currentRows = [], editingRow = null, deletingRow = null, hasExistingReceipt = false, preparedReceipt = null;
+    let allMonths = [], currentRows = [], filteredRows = [], editingRow = null, deletingRow = null, hasExistingReceipt = false, preparedReceipt = null;
     let currentDash = {}, currentParams = {}, currentDailyRates = [], currentCashLogs = [], currentStats = {}, currentCloseStatus = {};
     let isSaving = false, activeQuickFilter = 'ALL', dashVisible = true;
+    let currentPage = 1, pageSize = 10;
     const $ = id => document.getElementById(id);
 
     function getApiConfig() {
@@ -764,7 +794,7 @@
       updateCalculatorInputs();
       renderDailyRates();
       updateCashBook();
-      filterLocal();
+      filterLocal(false);
 
       $('paramMonthLabel').textContent = m;
       $('ratesMonthLabel').textContent = m;
@@ -1238,10 +1268,31 @@
       activeQuickFilter = mode;
       document.querySelectorAll('.fchip').forEach(el => el.classList.remove('active'));
       if (btnEl) btnEl.classList.add('active');
-      filterLocal();
+      filterLocal(true);
     }
 
-    function filterLocal() {
+    function changePageSize(newSize) {
+      pageSize = Math.max(1, parseInt(newSize, 10) || 10);
+      currentPage = 1;
+      renderJournalPage();
+    }
+
+    function goToPage(page) {
+      const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+      currentPage = Math.min(Math.max(1, page), totalPages);
+      renderJournalPage();
+      const sec = $('journalSection');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function getVisiblePages(current, total) {
+      if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+      if (current <= 4) return [1, 2, 3, 4, 5, '...', total];
+      if (current >= total - 3) return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+      return [1, '...', current - 1, current, current + 1, '...', total];
+    }
+
+    function filterLocal(resetPage = true) {
       const q = $('search').value.toLowerCase().trim();
       let list = currentRows.slice();
       if (activeQuickFilter === 'TODAY') list = list.filter(x => x.isToday);
@@ -1255,7 +1306,45 @@
         const bWarn = (!b.status || (b.senderStatus && b.senderStatus.indexOf('Beda Nama') !== -1)) ? 1 : 0;
         return aWarn !== bWarn ? bWarn - aWarn : (new Date(b.date) - new Date(a.date));
       });
-      render(list);
+      filteredRows = list;
+      if (resetPage) currentPage = 1;
+      renderJournalPage();
+    }
+
+    function renderJournalPage() {
+      const totalItems = filteredRows.length;
+      const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const startIdx = (currentPage - 1) * pageSize;
+      const endIdx = Math.min(startIdx + pageSize, totalItems);
+      const pageItems = filteredRows.slice(startIdx, endIdx);
+
+      $('journalPageInfo').textContent = totalItems === 0
+        ? '0 transaksi'
+        : `Menampilkan ${startIdx + 1} – ${endIdx} dari ${totalItems} transaksi`;
+
+      render(pageItems);
+
+      const pagEl = $('journalPagination');
+      if (totalItems <= pageSize) {
+        pagEl.classList.add('hidden');
+        pagEl.innerHTML = '';
+        return;
+      }
+
+      pagEl.classList.remove('hidden');
+      const pages = getVisiblePages(currentPage, totalPages);
+      let html = `<button type="button" class="pg-btn" onclick="goToPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>‹ Prev</button>`;
+      pages.forEach(p => {
+        if (p === '...') {
+          html += `<span class="pg-dots">...</span>`;
+        } else {
+          html += `<button type="button" class="pg-btn ${p === currentPage ? 'active' : ''}" onclick="goToPage(${p})">${p}</button>`;
+        }
+      });
+      html += `<button type="button" class="pg-btn" onclick="goToPage(${currentPage + 1})" ${currentPage === totalPages ? 'disabled' : ''}>Next ›</button>`;
+      pagEl.innerHTML = html;
     }
 
     function render(rows) {
