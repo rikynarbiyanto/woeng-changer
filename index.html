@@ -102,11 +102,41 @@
     .panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin:12px 0}
     .panel h2{font-size:16px;margin:0 0 12px;color:var(--navy)}
     .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .field{position:relative}
     .field label{display:block;font-size:12px;font-weight:650;color:var(--muted);margin:0 0 5px}
     .field.full{grid-column:1/-1}
     .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
     .listhead{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px}
     .listhead input{max-width:260px}
+
+    /* Dropdown Auto-Complete Mitra */
+    .partner-suggest-list{
+      position:absolute;
+      left:0;
+      right:0;
+      top:calc(100% + 4px);
+      background:var(--card);
+      border:1px solid var(--blue);
+      border-radius:11px;
+      box-shadow:0 10px 26px rgba(0,0,0,.22);
+      z-index:80;
+      max-height:210px;
+      overflow-y:auto;
+    }
+    .partner-suggest-item{
+      padding:9px 12px;
+      border-bottom:1px solid var(--border);
+      cursor:pointer;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:8px;
+      transition:background .12s;
+    }
+    .partner-suggest-item:last-child{border-bottom:none}
+    .partner-suggest-item:hover,.partner-suggest-item:active{background:var(--blue-soft)}
+    .ps-name{font-size:13px;font-weight:700;color:var(--navy);overflow-wrap:anywhere}
+    .ps-meta{font-size:11px;color:var(--muted);white-space:nowrap;font-weight:600}
 
     .filter-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
     .fchip{border:1px solid var(--border);background:var(--input-bg);color:var(--text);padding:6px 11px;border-radius:20px;font-size:12px;font-weight:650;cursor:pointer}
@@ -520,7 +550,11 @@
           <input id="rate" type="number" min="1" step=".01" oninput="updateFormPreview()">
           <div class="quick-pills"><button type="button" class="qpill" onclick="fillLastRate()">Pakai Kurs Terakhir</button></div>
         </div>
-        <div class="field"><label>Counterparty / Mitra</label><input id="partner" placeholder="Username mitra Binance"></div>
+        <div class="field" id="partnerFieldWrap">
+          <label>Counterparty / Mitra</label>
+          <input id="partner" autocomplete="off" placeholder="Ketik nama mitra…" oninput="renderPartnerSuggestions()" onfocus="renderPartnerSuggestions()">
+          <div id="partnerSuggestBox" class="partner-suggest-list hidden"></div>
+        </div>
         <div class="field">
           <label>Bank / Metode</label>
           <select id="bank"><option>SeaBank</option><option>BCA</option><option>BRI</option><option>Mandiri</option><option>BNI</option><option>DANA</option><option>ShopeePay</option><option>GoPay</option></select>
@@ -628,7 +662,7 @@
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=20261223c').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=20261226a').then(reg => {
         reg.update();
         reg.onupdatefound = () => {
           const nw = reg.installing;
@@ -651,7 +685,81 @@
     let currentDash = {}, currentParams = {}, currentDailyRates = [], currentCashLogs = [], currentStats = {}, currentCloseStatus = {};
     let isSaving = false, activeQuickFilter = 'ALL', dashVisible = true;
     let currentPage = 1, pageSize = 10, activeLoadToken = 0;
+    let uniquePartnerHistory = [];
     const $ = id => document.getElementById(id);
+
+    /* ========================================================================
+       AUTO-COMPLETE MITRA TRANSAKSI SEBELUMNYA
+       ======================================================================== */
+    function rebuildPartnerHistory() {
+      const map = new Map();
+      const sorted = currentRows.slice().sort((a, b) => new Date(b.date) - new Date(a.date));
+      sorted.forEach(r => {
+        const rawName = String(r.partner || '').trim();
+        if (!rawName || rawName.toLowerCase() === 'tanpa mitra' || rawName.toLowerCase() === 'saldo awal pindahan') return;
+        const key = rawName.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            name: rawName,
+            count: 1,
+            lastBank: String(r.bank || 'SeaBank').trim() || 'SeaBank',
+            lastDate: r.date
+          });
+        } else {
+          map.get(key).count += 1;
+        }
+      });
+      uniquePartnerHistory = Array.from(map.values()).sort((a, b) => b.count - a.count || new Date(b.lastDate) - new Date(a.lastDate));
+    }
+
+    function renderPartnerSuggestions() {
+      const inputEl = $('partner');
+      const boxEl = $('partnerSuggestBox');
+      if (!inputEl || !boxEl) return;
+
+      const q = inputEl.value.trim().toLowerCase();
+      let matches = uniquePartnerHistory;
+      if (q) {
+        matches = uniquePartnerHistory.filter(item => item.name.toLowerCase().includes(q));
+      } else {
+        matches = uniquePartnerHistory.slice(0, 6);
+      }
+
+      if (!matches.length || (matches.length === 1 && matches[0].name.toLowerCase() === q)) {
+        boxEl.classList.add('hidden');
+        return;
+      }
+
+      boxEl.innerHTML = matches.slice(0, 12).map(item => `
+        <div class="partner-suggest-item" onmousedown="selectPartnerSuggestion('${esc(item.name)}', '${esc(item.lastBank)}')">
+          <span class="ps-name">${esc(item.name)}</span>
+          <span class="ps-meta">${esc(item.lastBank)} · ${item.count}x</span>
+        </div>
+      `).join('');
+      boxEl.classList.remove('hidden');
+    }
+
+    function selectPartnerSuggestion(name, lastBank) {
+      $('partner').value = name;
+      const bankSel = $('bank');
+      if (bankSel && lastBank) {
+        const optExists = Array.from(bankSel.options).some(o => o.value === lastBank);
+        if (optExists) bankSel.value = lastBank;
+      }
+      hidePartnerSuggestions();
+    }
+
+    function hidePartnerSuggestions() {
+      const boxEl = $('partnerSuggestBox');
+      if (boxEl) boxEl.classList.add('hidden');
+    }
+
+    document.addEventListener('click', (e) => {
+      const wrap = $('partnerFieldWrap');
+      if (wrap && !wrap.contains(e.target)) {
+        hidePartnerSuggestions();
+      }
+    });
 
     function invalidateReceiptCacheForRow(monthName, rowNum) {
       if (!rowNum) return;
@@ -844,6 +952,7 @@
       currentStats = r.stats || {};
       currentCloseStatus = r.closeStatus || {};
 
+      rebuildPartnerHistory();
       saveMonthCache(m, r);
 
       if (resetJournalView) {
@@ -1522,6 +1631,7 @@
       editingRow = null; hasExistingReceipt = false; preparedReceipt = null;
       $('formTitle').textContent = 'Tambah Transaksi (' + $('month').value + ')';
       ['partner', 'idr', 'rate', 'notes'].forEach(x => $(x).value = '');
+      hidePartnerSuggestions();
       $('bank').value = 'SeaBank'; $('admin').value = '0';
       $('sender').selectedIndex = 0; $('senderWarnBanner').classList.add('hidden');
       $('type').selectedIndex = 0; $('orderStatus').value = 'true';
@@ -1536,6 +1646,7 @@
       let x = currentRows.find(a => a.row === row);
       if (!x) return;
       editingRow = row; hasExistingReceipt = x.hasReceipt; preparedReceipt = null;
+      hidePartnerSuggestions();
       $('formTitle').textContent = 'Edit ' + x.orderId;
       $('date').value = x.localInputDate || formatNowLocalInput();
       $('type').value = x.type; $('idr').value = x.idr; $('rate').value = x.rate;
@@ -1550,7 +1661,10 @@
       $('editorModal').classList.remove('hidden');
     }
 
-    function closeForm() { $('editorModal').classList.add('hidden'); }
+    function closeForm() {
+      hidePartnerSuggestions();
+      $('editorModal').classList.add('hidden');
+    }
 
     function loadImageFromFile(file) {
       return new Promise((resolve, reject) => {
@@ -1646,7 +1760,6 @@
       const receiptId = txObj && txObj.receiptId ? String(txObj.receiptId).trim() : '';
       const cacheKey = receiptId ? `id_${receiptId}` : `${m}__${targetRow}`;
 
-      // 1. Jika sudah ada di cache memori sesi, tampilkan instan (0 detik)
       if (receiptMemoryCache[cacheKey]) {
         const cached = receiptMemoryCache[cacheKey];
         $('receiptViewTitle').textContent = '🧾 ' + cached.name;
@@ -1660,7 +1773,6 @@
         return;
       }
 
-      // 2. Buka modal seketika dengan indikator loading agar responsif
       $('receiptViewTitle').textContent = '🧾 Memuat Bukti Transfer…';
       $('receiptViewImg').classList.add('hidden');
       $('receiptDownloadLink').classList.add('hidden');
