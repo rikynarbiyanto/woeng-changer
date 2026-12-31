@@ -847,13 +847,24 @@
         openSetupModal();
         throw new Error('Silakan isi URL Web App & PIN terlebih dahulu.');
       }
+      const bodyStr = JSON.stringify({ secret: cfg.secret, action, payload });
       const resp = await fetch(cfg.url, {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ secret: cfg.secret, action, payload })
+        body: bodyStr
       });
       if (!resp.ok) throw new Error('HTTP Error ' + resp.status);
-      const data = await resp.json();
+      const rawText = await resp.text();
+      if (!rawText || !rawText.trim()) {
+        throw new Error('Server Apps Script mengembalikan respons kosong. Pastikan Web App sudah di-deploy ulang dengan akses "Anyone".');
+      }
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch (parseErr) {
+        throw new Error('Respons server bukan JSON (kemungkinan ukuran foto terlalu besar atau sesi Apps Script perlu di-deploy ulang).');
+      }
       if (data && data.unauthorized) {
         openSetupModal();
         throw new Error(data.error || 'PIN salah.');
