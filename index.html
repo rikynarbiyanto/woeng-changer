@@ -930,14 +930,30 @@
       }
 
       try {
-        let r = await call('init');
-        if (!r.ok) throw new Error(r.error || 'Gagal inisialisasi.');
+        // 1x panggilan saja: langsung ambil daftar bulan + data bulan aktif
+        let r = await call('boot');
+        if (!r.ok) {
+          // Fallback otomatis jika Kode.js belum di-deploy ulang
+          const initRes = await call('init');
+          if (!initRes.ok) throw new Error(initRes.error || 'Gagal inisialisasi.');
+          allMonths = initRes.months || [];
+          try { localStorage.setItem(STORAGE_CACHE_PREFIX + 'months', JSON.stringify(allMonths)); } catch (_) {}
+          $('month').innerHTML = allMonths.map(m => `<option>${m}</option>`).join('');
+          $('month').value = allMonths.includes(initRes.defaultMonth) ? initRes.defaultMonth : (allMonths[0] || 'Desember 2026');
+          $('month').onchange = load;
+          await load();
+          return;
+        }
+
         allMonths = r.months || [];
         try { localStorage.setItem(STORAGE_CACHE_PREFIX + 'months', JSON.stringify(allMonths)); } catch (_) {}
         $('month').innerHTML = allMonths.map(m => `<option>${m}</option>`).join('');
-        $('month').value = allMonths.includes(r.defaultMonth) ? r.defaultMonth : (allMonths[0] || 'Desember 2026');
+        const activeMonth = allMonths.includes(r.month) ? r.month : (allMonths[0] || 'Desember 2026');
+        $('month').value = activeMonth;
         $('month').onchange = load;
-        await load();
+
+        applyStateFromResponse(r, activeMonth, false);
+        message('Tersinkron · ' + new Date().toLocaleTimeString('id-ID'));
       } catch (e) {
         message('Gagal terhubung: ' + errMsg(e));
       }
