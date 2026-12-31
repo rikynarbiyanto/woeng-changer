@@ -662,7 +662,7 @@
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=20261226a').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=20261231a').then(reg => {
         reg.update();
         reg.onupdatefound = () => {
           const nw = reg.installing;
@@ -1067,7 +1067,9 @@
 
       try {
         const text = await file.text();
-        const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+        const lines = text.split(/
+?
+/).filter(l => l.trim() !== '');
         if (lines.length < 2) throw new Error('File CSV kosong atau tidak terbaca.');
 
         let headerIdx = 0;
@@ -1081,7 +1083,7 @@
         }
 
         const delim = lines[headerIdx].includes(';') ? ';' : ',';
-        const rawHeaders = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^\uFEFF/, ''));
+        const rawHeaders = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^﻿/, ''));
         const headers = rawHeaders.map(h => h.toLowerCase());
 
         const findCol = (exactList, partialList) => {
@@ -1628,6 +1630,7 @@
     }
 
     function newForm() {
+      if (isSaving) return;
       editingRow = null; hasExistingReceipt = false; preparedReceipt = null;
       $('formTitle').textContent = 'Tambah Transaksi (' + $('month').value + ')';
       ['partner', 'idr', 'rate', 'notes'].forEach(x => $(x).value = '');
@@ -1642,7 +1645,8 @@
       $('editorModal').classList.remove('hidden');
     }
 
-function edit(row) {
+    function edit(row) {
+      if (isSaving) return;
       const targetRow = Number(row);
       let x = currentRows.find(a => Number(a.row) === targetRow);
       if (!x) return notify('Data transaksi tidak ditemukan, silakan sinkronkan ulang.', true);
@@ -1665,7 +1669,7 @@ function edit(row) {
     }
 
     function closeForm() {
-      if (isSaving) return; // Cegah modal ditutup saat sedang menyimpan
+      if (isSaving) return;
       hidePartnerSuggestions();
       editingRow = null;
       $('editorModal').classList.add('hidden');
@@ -1720,8 +1724,13 @@ function edit(row) {
     async function save() {
       if (isSaving) return;
       const saveBtn = $('saveTxBtn');
-      const isNewTx = editingRow === null;
-      isSaving = true; saveBtn.disabled = true; saveBtn.textContent = 'Menyimpan…';
+      const targetRow = editingRow ? Number(editingRow) : null;
+      const isNewTx = targetRow === null;
+
+      isSaving = true;
+      saveBtn.disabled = true;
+      saveBtn.textContent = isNewTx ? 'Menyimpan…' : 'Memperbarui…';
+
       try {
         let receiptPayload = preparedReceipt;
         const file = $('receipt').files[0];
@@ -1731,22 +1740,39 @@ function edit(row) {
         }
         const m = $('month').value;
         if (!isNewTx && receiptPayload) {
-          invalidateReceiptCacheForRow(m, editingRow);
+          invalidateReceiptCacheForRow(m, targetRow);
         }
         const r = await call('saveAndReload', {
-          month: m, row: editingRow, date: $('date').value, type: $('type').value,
-          idr: $('idr').value, rate: $('rate').value, partner: $('partner').value,
-          bank: $('bank').value, senderStatus: $('sender').value, adminFee: $('admin').value,
-          notes: $('notes').value, status: $('orderStatus').value === 'true', receipt: receiptPayload
+          month: m,
+          isEdit: !isNewTx,
+          row: targetRow,
+          date: $('date').value,
+          type: $('type').value,
+          idr: $('idr').value,
+          rate: $('rate').value,
+          partner: $('partner').value,
+          bank: $('bank').value,
+          senderStatus: $('sender').value,
+          adminFee: $('admin').value,
+          notes: $('notes').value,
+          status: $('orderStatus').value === 'true',
+          receipt: receiptPayload
         });
         if (!r.ok) throw new Error(r.error);
         applyStateFromResponse(r, m, isNewTx);
+        isSaving = false;
         closeForm();
-        $('receipt').value = ''; preparedReceipt = null;
+        $('receipt').value = '';
+        preparedReceipt = null;
         message('Tersinkron · ' + new Date().toLocaleTimeString('id-ID'));
         notify(r.message);
-      } catch (e) { notify('Gagal: ' + errMsg(e), true); }
-      finally { isSaving = false; saveBtn.disabled = false; saveBtn.textContent = 'Simpan transaksi'; }
+      } catch (e) {
+        notify('Gagal: ' + errMsg(e), true);
+      } finally {
+        isSaving = false;
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan transaksi';
+      }
     }
 
     function closeReceiptViewModal() {
