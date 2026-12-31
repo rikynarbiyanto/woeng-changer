@@ -1066,10 +1066,9 @@
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Membaca CSV…'; }
 
       try {
-        const text = await file.text();
-        const lines = text.split(/
-?
-/).filter(l => l.trim() !== '');
+      const text = await file.text();
+        const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
+        
         if (lines.length < 2) throw new Error('File CSV kosong atau tidak terbaca.');
 
         let headerIdx = 0;
