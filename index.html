@@ -1642,12 +1642,15 @@
       $('editorModal').classList.remove('hidden');
     }
 
-    function edit(row) {
-      let x = currentRows.find(a => a.row === row);
-      if (!x) return;
-      editingRow = row; hasExistingReceipt = x.hasReceipt; preparedReceipt = null;
+function edit(row) {
+      const targetRow = Number(row);
+      let x = currentRows.find(a => Number(a.row) === targetRow);
+      if (!x) return notify('Data transaksi tidak ditemukan, silakan sinkronkan ulang.', true);
+      editingRow = targetRow;
+      hasExistingReceipt = x.hasReceipt;
+      preparedReceipt = null;
       hidePartnerSuggestions();
-      $('formTitle').textContent = 'Edit ' + x.orderId;
+      $('formTitle').textContent = 'Edit ' + x.orderId + ' (Baris #' + targetRow + ')';
       $('date').value = x.localInputDate || formatNowLocalInput();
       $('type').value = x.type; $('idr').value = x.idr; $('rate').value = x.rate;
       $('partner').value = x.partner; $('bank').value = x.bank; $('sender').value = x.senderStatus;
@@ -1662,7 +1665,9 @@
     }
 
     function closeForm() {
+      if (isSaving) return; // Cegah modal ditutup saat sedang menyimpan
       hidePartnerSuggestions();
+      editingRow = null;
       $('editorModal').classList.add('hidden');
     }
 
