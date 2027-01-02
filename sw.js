@@ -1,4 +1,4 @@
-const CACHE_NAME = 'woeng-changer-pwa-v1';
+const CACHE_NAME = 'woeng-changer-pwa-v4';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
