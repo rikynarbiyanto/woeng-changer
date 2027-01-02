@@ -298,7 +298,7 @@
                 <span id="mVolText">0,0000 / 0,2000 BTC (0%)</span>
               </div>
               <div class="p-track"><div id="mVolFill" class="p-fill" style="width:0%"></div></div>
-              <div class="m-sub" id="mVolSub">Estimasi setara Rp0 dari ±Rp350.000.000</div>
+              <div class="m-sub" id="mVolSub">Estimasi setara Rp0 dari ±Rp185.000.000 (10.000 USDT)</div>
             </div>
           </div>
         </section>
@@ -699,6 +699,7 @@
     const STORAGE_CFG_KEY = 'wc_pwa_api_cfg_v1';
     const STORAGE_CACHE_PREFIX = 'wc_pwa_cache_';
     const STORAGE_THEME_KEY = 'wc_pwa_theme';
+    const BTC_USDT_REF_PRICE = 50000;
     const receiptMemoryCache = {};
 
     let allMonths = [], currentRows = [], filteredRows = [], editingRow = null, deletingRow = null, hasExistingReceipt = false, preparedReceipt = null;
@@ -1156,7 +1157,7 @@
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Membaca CSV…'; }
 
       try {
-      const text = await file.text();
+        const text = await file.text();
         const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
         
         if (lines.length < 2) throw new Error('File CSV kosong atau tidak terbaca.');
@@ -1313,9 +1314,13 @@
       const orderPct = Math.min(100, Math.round((doneOrders / 100) * 100));
       const remOrders = Math.max(0, 100 - doneOrders);
 
+      const btcUsdtRef = Number(currentStats.btcUsdtRef || BTC_USDT_REF_PRICE);
+      const targetUsdt02 = Math.round(0.2 * btcUsdtRef);
+      const liveKursVal = Number((d.liveKurs && d.liveKurs.raw) || 0) || Number(currentStats.latestSellRate || currentParams.sellPrice || 18500);
+      const btcIdrRate = Number(currentStats.btcIdrRate || Math.round(btcUsdtRef * liveKursVal));
+      const targetIdr02 = Math.round(0.2 * btcIdrRate);
       const volBtc = Number(currentStats.estVolBtc || 0);
       const volPct = Math.min(100, Math.round((volBtc / 0.2) * 100));
-      const targetIdr02 = Math.round(0.2 * Number(currentStats.btcIdrRate || 1750000000));
       const currVolIdr = Number(currentStats.totalVolIdr || 0);
 
       $('mOrderText').textContent = `${doneOrders} / 100 (${orderPct}%)`;
@@ -1324,7 +1329,7 @@
 
       $('mVolText').textContent = `${num(volBtc, 4)} / 0,2000 BTC (${volPct}%)`;
       $('mVolFill').style.width = `${volPct}%`;
-      $('mVolSub').textContent = `Volume ${rupiah(currVolIdr)} dari target ±${rupiah(targetIdr02)}`;
+      $('mVolSub').textContent = `Volume ${rupiah(currVolIdr)} dari target ±${rupiah(targetIdr02)} (${num(targetUsdt02, 0)} USDT @ ${num(btcUsdtRef, 0)})`;
 
       $('mBadgeStatus').textContent = (doneOrders >= 100 && volBtc >= 0.2)
         ? '✅ Memenuhi Syarat Apply Merchant!'
