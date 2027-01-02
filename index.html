@@ -305,7 +305,10 @@
 
         <section class="dash-grid">
           <div class="dcard toprow">
-            <small>SALDO KAS SEABANK</small>
+            <div class="dcard-head">
+              <small>SALDO KAS SEABANK</small>
+              <button type="button" class="mini-edit-btn" onclick="openSeaBankModal()">✎ Sesuaikan</button>
+            </div>
             <strong id="d-saldoSeaBank">—</strong>
             <div class="sub" id="s-saldoSeaBank">Kas riil operasional di SeaBank</div>
           </div>
@@ -625,6 +628,23 @@
     </div>
   </div>
 
+  <!-- MODAL PENYESUAIAN SALDO RIIL SEABANK -->
+  <div id="seaBankModal" class="modalback hidden" onclick="if(event.target===this)closeSeaBankModal()">
+    <div class="modal">
+      <div class="modalhead">
+        <h2>🏦 Sesuaikan Saldo Riil SeaBank</h2>
+        <button type="button" class="closex" onclick="closeSeaBankModal()">&times;</button>
+      </div>
+      <p>Masukkan saldo <strong>rupiah riil di rekening SeaBank</strong> saat ini. Sistem otomatis menyamakan Modal Kas Awal bulan aktif.</p>
+      <input id="realSeaBankInput" type="number" min="0" step="100" placeholder="8817000">
+      <div class="help" id="seaBankCurrentHelp">Saldo tercatat: Rp0</div>
+      <div class="actions">
+        <button id="saveSeaBankBtn" class="btn" onclick="submitAdjustSeaBank()">Simpan & Sinkronkan</button>
+        <button type="button" class="btn secondary" onclick="closeSeaBankModal()">Batal</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL CETAK PDF -->
   <div id="reportModal" class="modalback hidden" onclick="if(event.target===this)closeReport()">
     <div class="modal">
@@ -691,8 +711,22 @@
     /* ========================================================================
        AUTO-COMPLETE MITRA TRANSAKSI SEBELUMNYA
        ======================================================================== */
+    let serverRecentPartners = [];
+
     function rebuildPartnerHistory() {
       const map = new Map();
+      (serverRecentPartners || []).forEach(sp => {
+        const rawName = String(sp.name || '').trim();
+        if (!rawName || rawName.toLowerCase() === 'tanpa mitra' || rawName.toLowerCase() === 'saldo awal pindahan') return;
+        const key = rawName.toLowerCase();
+        map.set(key, {
+          name: rawName,
+          count: Number(sp.count || 1),
+          lastBank: String(sp.lastBank || 'SeaBank').trim() || 'SeaBank',
+          lastDate: sp.lastMs ? new Date(sp.lastMs).toISOString() : new Date(0).toISOString()
+        });
+      });
+
       const sorted = currentRows.slice().sort((a, b) => new Date(b.date) - new Date(a.date));
       sorted.forEach(r => {
         const rawName = String(r.partner || '').trim();
@@ -705,7 +739,7 @@
             lastBank: String(r.bank || 'SeaBank').trim() || 'SeaBank',
             lastDate: r.date
           });
-        } else {
+        } else if (!serverRecentPartners || !serverRecentPartners.length) {
           map.get(key).count += 1;
         }
       });
@@ -917,6 +951,29 @@
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
 
+    const ACTIVE_MONTH_STORAGE_KEY = 'woeng_active_month_v1';
+
+    function getCurrentCalendarMonthName() {
+      const idMonths = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+      const now = new Date();
+      return `${idMonths[now.getMonth()]} ${now.getFullYear()}`;
+    }
+
+    function getPreferredInitialMonth(monthsList, serverDefault) {
+      const saved = localStorage.getItem(ACTIVE_MONTH_STORAGE_KEY);
+      if (saved && monthsList.includes(saved)) return saved;
+      const calMonth = getCurrentCalendarMonthName();
+      if (monthsList.includes(calMonth)) return calMonth;
+      if (serverDefault && monthsList.includes(serverDefault)) return serverDefault;
+      return monthsList[0] || 'Januari 2027';
+    }
+
+    function onMonthDropdownChange() {
+      const m = $('month').value;
+      try { localStorage.setItem(ACTIVE_MONTH_STORAGE_KEY, m); } catch (_) {}
+      load();
+    }
+
     async function start() {
       initTheme();
       const cfg = getApiConfig();
@@ -927,31 +984,35 @@
       }
 
       const cachedMonths = JSON.parse(localStorage.getItem(STORAGE_CACHE_PREFIX + 'months') || '[]');
+      const preferredCached = getPreferredInitialMonth(cachedMonths, getCurrentCalendarMonthName());
       if (cachedMonths.length) {
         allMonths = cachedMonths;
         $('month').innerHTML = allMonths.map(m => `<option>${m}</option>`).join('');
-        $('month').onchange = load;
-        const cachedData = localStorage.getItem(STORAGE_CACHE_PREFIX + $('month').value);
+        $('month').value = preferredCached;
+        $('month').onchange = onMonthDropdownChange;
+        const cachedData = localStorage.getItem(STORAGE_CACHE_PREFIX + preferredCached);
         if (cachedData) {
           try {
-            applyStateFromResponse(JSON.parse(cachedData), $('month').value);
+            applyStateFromResponse(JSON.parse(cachedData), preferredCached);
             message('Menampilkan cache · Menyinkronkan…');
           } catch (_) {}
         }
       }
 
       try {
-        // 1x panggilan saja: langsung ambil daftar bulan + data bulan aktif
-        let r = await call('boot');
+        // 1x panggilan saja: langsung ambil daftar bulan + data bulan yang berkenaan
+        let r = await call('boot', { preferredMonth: preferredCached });
         if (!r.ok) {
-          // Fallback otomatis jika Kode.js belum di-deploy ulang
+          // Fallback otomatis jika Kode.gs belum di-deploy ulang
           const initRes = await call('init');
           if (!initRes.ok) throw new Error(initRes.error || 'Gagal inisialisasi.');
           allMonths = initRes.months || [];
           try { localStorage.setItem(STORAGE_CACHE_PREFIX + 'months', JSON.stringify(allMonths)); } catch (_) {}
           $('month').innerHTML = allMonths.map(m => `<option>${m}</option>`).join('');
-          $('month').value = allMonths.includes(initRes.defaultMonth) ? initRes.defaultMonth : (allMonths[0] || 'Desember 2026');
-          $('month').onchange = load;
+          const chosenFallback = getPreferredInitialMonth(allMonths, initRes.defaultMonth);
+          $('month').value = chosenFallback;
+          try { localStorage.setItem(ACTIVE_MONTH_STORAGE_KEY, chosenFallback); } catch (_) {}
+          $('month').onchange = onMonthDropdownChange;
           await load();
           return;
         }
@@ -959,9 +1020,10 @@
         allMonths = r.months || [];
         try { localStorage.setItem(STORAGE_CACHE_PREFIX + 'months', JSON.stringify(allMonths)); } catch (_) {}
         $('month').innerHTML = allMonths.map(m => `<option>${m}</option>`).join('');
-        const activeMonth = allMonths.includes(r.month) ? r.month : (allMonths[0] || 'Desember 2026');
+        const activeMonth = allMonths.includes(r.month) ? r.month : getPreferredInitialMonth(allMonths, r.defaultMonth);
         $('month').value = activeMonth;
-        $('month').onchange = load;
+        try { localStorage.setItem(ACTIVE_MONTH_STORAGE_KEY, activeMonth); } catch (_) {}
+        $('month').onchange = onMonthDropdownChange;
 
         applyStateFromResponse(r, activeMonth, false);
         message('Tersinkron · ' + new Date().toLocaleTimeString('id-ID'));
@@ -978,6 +1040,7 @@
       currentCashLogs = r.cashLogs || [];
       currentStats = r.stats || {};
       currentCloseStatus = r.closeStatus || {};
+      if (Array.isArray(r.recentPartners)) serverRecentPartners = r.recentPartners;
 
       rebuildPartnerHistory();
       saveMonthCache(m, r);
@@ -1109,7 +1172,7 @@
         }
 
         const delim = lines[headerIdx].includes(';') ? ';' : ',';
-        const rawHeaders = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^﻿/, ''));
+        const rawHeaders = parseCsvLine(lines[headerIdx], delim).map(h => h.replace(/^\uFEFF/, ''));
         const headers = rawHeaders.map(h => h.toLowerCase());
 
         const findCol = (exactList, partialList) => {
@@ -1317,6 +1380,34 @@
       }
     }
 
+    function openSeaBankModal() {
+      const seaBankRaw = Math.round(Number((currentDash.saldoSeaBank && currentDash.saldoSeaBank.raw) || 0));
+      $('realSeaBankInput').value = seaBankRaw;
+      $('seaBankCurrentHelp').textContent = `Saldo tercatat di aplikasi: ${rupiah(seaBankRaw)}`;
+      $('seaBankModal').classList.remove('hidden');
+    }
+
+    function closeSeaBankModal() { $('seaBankModal').classList.add('hidden'); }
+
+    async function submitAdjustSeaBank() {
+      const btn = $('saveSeaBankBtn');
+      const targetCash = Math.round(Number($('realSeaBankInput').value));
+      if (!Number.isFinite(targetCash) || targetCash < 0) return notify('Saldo SeaBank riil tidak valid.', true);
+      btn.disabled = true; btn.textContent = 'Menyesuaikan…';
+      try {
+        const m = $('month').value;
+        const r = await call('adjustSeaBankCash', { month: m, targetCash });
+        if (!r.ok) throw new Error(r.error);
+        applyStateFromResponse(r, m, false);
+        closeSeaBankModal();
+        notify(r.message);
+      } catch (e) {
+        notify('Gagal: ' + errMsg(e), true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Simpan & Sinkronkan';
+      }
+    }
+
     function updateCashBook() {
       const m = $('month').value;
       const profitRaw = Number((currentDash.profit && currentDash.profit.raw) || 0);
@@ -1358,7 +1449,7 @@
           : `✅ Siap tutup buku <strong>${esc(m)} → ${esc(nextMonth)}</strong>.${usdtNote}`;
       }
 
-      $('cbCloseWithdraw').value = Math.max(0, Math.round(profitRaw - totalWithdrawn));
+      $('cbCloseWithdraw').value = 0;
       recalcCloseBook();
 
       if (!currentCashLogs.length) {
@@ -1367,15 +1458,20 @@
       }
       $('cashLogsList').innerHTML = currentCashLogs.map(item => {
         const isW = item.kind === 'WITHDRAW';
+        const isCloseLog = Boolean(item.isCloseBookLog) || String(item.note || '').includes('Tutup buku ') || String(item.note || '').includes('Saldo kas pembuka pindahan');
+        const badgeLabel = isCloseLog ? 'Tutup Buku' : (item.isAdjustment ? 'Penyesuaian' : (isW ? 'Tarik Profit' : 'Suntik Modal'));
+        const actionBtn = isCloseLog
+          ? `<span class="muted" style="display:inline-block;margin-top:5px;font-size:11px">Log Sistem</span>`
+          : `<button class="btn secondary" style="padding:5px 9px;font-size:11px;margin-top:5px" onclick="removeCashLog('${esc(item.id)}')">Batalkan</button>`;
         return `
           <div class="cf-item ${isW ? 'cf-withdraw' : 'cf-topup'}">
             <div>
-              <div><span class="badge-type ${isW ? 'badge-buy' : 'badge-sell'}">${isW ? 'Tarik Profit' : 'Suntik Modal'}</span> <strong>${esc(item.note)}</strong></div>
+              <div><span class="badge-type ${isW ? 'badge-buy' : 'badge-sell'}">${badgeLabel}</span> <strong>${esc(item.note)}</strong></div>
               <div class="muted">${new Date(item.date).toLocaleString('id-ID')}</div>
             </div>
             <div style="text-align:right">
               <div class="amount ${isW ? 'negative' : 'positive'}">${isW ? '-' : '+'}${rupiah(item.amount)}</div>
-              <button class="btn secondary" style="padding:5px 9px;font-size:11px;margin-top:5px" onclick="removeCashLog('${esc(item.id)}')">Batalkan</button>
+              ${actionBtn}
             </div>
           </div>`;
       }).join('');
