@@ -84,7 +84,12 @@
     .m-item-top{display:flex;justify-content:space-between;font-size:12px;font-weight:650;margin-bottom:5px}
     .p-track{height:8px;background:var(--blue-soft);border-radius:99px;overflow:hidden}
     .p-fill{height:100%;background:linear-gradient(90deg,#1769aa,#10b981);border-radius:99px;transition:width .35s ease}
+    .p-fill.warn{background:linear-gradient(90deg,#d97706,#f59e0b)}
     .m-sub{font-size:11px;color:var(--muted);margin-top:4px}
+    .m-req-strip{margin-top:11px;padding-top:10px;border-top:1px dashed var(--border);display:grid;grid-template-columns:1fr;gap:8px}
+    .m-req-pill{background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px}
+    .m-req-pill.ok{border-color:rgba(16,185,129,.45);background:rgba(16,185,129,.08)}
+    .m-req-pill.warn{border-color:#f59e0b;background:rgba(245,158,11,.1)}
 
     /* Grid 14 Kartu Dashboard */
     .dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:14px}
@@ -98,6 +103,16 @@
 
     .sparkline{display:flex;align-items:flex-end;gap:2px;height:28px;margin-top:4px}
     .sparkbar{flex:1;background:var(--blue);border-radius:2px 2px 0 0;min-height:3px;opacity:.85}
+
+    /* Rekap Per Bank / Metode Pembayaran */
+    .bank-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .bank-card{background:var(--card-grad);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+    .bank-card.primary{border-color:var(--blue)}
+    .bank-card-top{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px}
+    .bank-card-top strong{font-size:13px;color:var(--navy)}
+    .bank-badge{font-size:10px;font-weight:750;padding:2px 7px;border-radius:99px;background:var(--blue-soft);color:var(--navy)}
+    .bank-flow{font-size:14.5px;font-weight:750;margin:2px 0 4px}
+    .bank-meta{font-size:11px;color:var(--muted);line-height:1.4}
 
     .panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin:12px 0}
     .panel h2{font-size:16px;margin:0 0 12px;color:var(--navy)}
@@ -228,12 +243,15 @@
       .fab{bottom:24px;right:24px}
       .toast{bottom:28px}
       .m-grid{grid-template-columns:1fr 1fr}
+      .m-req-strip{grid-template-columns:1fr 1fr}
       .dash-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+      .bank-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
       .formgrid{grid-template-columns:repeat(3,1fr)}
       .cash-summary{grid-template-columns:repeat(3,1fr)}
     }
     @media(min-width:1080px){
       .dash-grid{grid-template-columns:repeat(7,minmax(0,1fr))}
+      .bank-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
       .calc-result{grid-template-columns:repeat(4,1fr)}
       .cash-summary{grid-template-columns:repeat(6,1fr)}
     }
@@ -298,7 +316,17 @@
                 <span id="mVolText">0,0000 / 0,2000 BTC (0%)</span>
               </div>
               <div class="p-track"><div id="mVolFill" class="p-fill" style="width:0%"></div></div>
-              <div class="m-sub" id="mVolSub">Estimasi setara Rp0 dari ±Rp185.000.000 (10.000 USDT)</div>
+              <div class="m-sub" id="mVolSub">Memuat kurs BTC/IDR live…</div>
+            </div>
+          </div>
+          <div class="m-req-strip">
+            <div id="mCompPill" class="m-req-pill ok">
+              <span><strong>Completion Rate (Min. 95%):</strong> <span id="mCompVal">100%</span></span>
+              <span id="mCompBadge">✅ Aman</span>
+            </div>
+            <div id="mDepositPill" class="m-req-pill warn">
+              <span><strong>Syarat Deposit Funding (1.000 USDT):</strong> <span id="mDepositVal">0 USDT</span></span>
+              <span id="mDepositBadge">⚠️ Kurang 1.000 USDT</span>
             </div>
           </div>
         </section>
@@ -380,6 +408,17 @@
             <small>MINI TREND 30 HARI</small>
             <div id="miniTrendBars" class="sparkline"></div>
             <div class="sub" id="s-miniTrend">Tren Kurs 30 Hari Terakhir</div>
+          </div>
+        </section>
+
+        <!-- REKAP CEPAT PER BANK / METODE PEMBAYARAN -->
+        <section class="panel" id="bankRecapSection">
+          <div class="listhead" style="margin-bottom:8px">
+            <h2 style="margin:0;font-size:14.5px">🏦 Rekap Cepat per Bank / Metode Pembayaran</h2>
+            <span class="muted" style="margin:0">Mutasi transaksi selesai bulan ini</span>
+          </div>
+          <div id="bankRecapGrid" class="bank-grid">
+            <div class="empty" style="grid-column:1/-1;padding:12px">Memuat rekap rekening…</div>
           </div>
         </section>
       </div>
@@ -533,7 +572,7 @@
     </div>
   </div>
 
-  <!-- MODAL INPUT / EDIT TRANSAKSI -->
+  <!-- MODAL INPUT / EDIT TRANSAKSI (DUA ARAH: RUPIAH ATAU USDT) -->
   <div id="editorModal" class="modalback hidden" onclick="if(event.target===this)closeForm()">
     <div class="modal modal-lg">
       <div class="modalhead">
@@ -542,16 +581,21 @@
       </div>
       <div class="formgrid">
         <div class="field"><label>Tanggal & waktu</label><input id="date" type="datetime-local"></div>
-        <div class="field"><label>Tipe order</label><select id="type" onchange="updateFormPreview()"><option>Beli USDT</option><option>Jual USDT</option></select></div>
+        <div class="field"><label>Tipe order</label><select id="type" onchange="syncFromIdr()"><option>Beli USDT</option><option>Jual USDT</option></select></div>
         <div class="field">
-          <label>Nominal Rupiah</label>
-          <input id="idr" type="number" min="1" placeholder="1000000" oninput="updateFormPreview()">
+          <label>Kurs (Rp/USDT)</label>
+          <input id="rate" type="number" min="1" step=".01" oninput="syncFromRate()">
+          <div class="quick-pills"><button type="button" class="qpill" onclick="fillLastRate()">Pakai Kurs Terakhir</button></div>
+        </div>
+        <div class="field">
+          <label>Nominal Rupiah (Rp)</label>
+          <input id="idr" type="number" min="1" placeholder="1000000" oninput="syncFromIdr()">
           <div class="quick-pills"><button type="button" class="qpill" onclick="fillMaxSellIdr()">Jual Semua Stok USDT</button></div>
         </div>
         <div class="field">
-          <label>Kurs (Rp/USDT)</label>
-          <input id="rate" type="number" min="1" step=".01" oninput="updateFormPreview()">
-          <div class="quick-pills"><button type="button" class="qpill" onclick="fillLastRate()">Pakai Kurs Terakhir</button></div>
+          <label>Jumlah USDT (Kotor)</label>
+          <input id="usdtQty" type="number" min="0.01" step="0.01" placeholder="54.25" oninput="syncFromUsdt()">
+          <div class="quick-pills"><button type="button" class="qpill" onclick="fillExactUsdtStock()">Isi Sisa Stok USDT</button></div>
         </div>
         <div class="field" id="partnerFieldWrap">
           <label>Counterparty / Mitra</label>
@@ -574,7 +618,7 @@
         <div id="senderWarnBanner" class="sender-warn-box hidden">⚠️ <strong>Peringatan Anti-3rd Party:</strong> Pengirim berbeda nama dengan akun Binance. Status order otomatis diatur ke <strong>Belum selesai</strong>.</div>
         <div class="tx-calc-box">
           <span>USDT Kotor: <strong id="prevGrossUsdt">0.00 USDT</strong></span>
-          <span>Fee Maker (0,10%): <strong id="prevFeeUsdt">0.0000 USDT</strong></span>
+          <span>Fee Maker (<span id="prevFeeLabel">0,10%</span>): <strong id="prevFeeUsdt">0.0000 USDT</strong></span>
           <span>USDT Bersih: <strong id="prevNetUsdt" class="positive">0.00 USDT</strong></span>
         </div>
         <div class="field full"><label>Catatan / Kendala</label><textarea id="notes" rows="2" placeholder="Opsional"></textarea></div>
@@ -593,7 +637,7 @@
     </div>
   </div>
 
-  <!-- MODAL PREVIEW BUKTI TRANSFER (INSTAN CACHE + LOADING STATE) -->
+  <!-- MODAL PREVIEW BUKTI TRANSFER -->
   <div id="receiptViewModal" class="modalback hidden" onclick="if(event.target===this)closeReceiptViewModal()">
     <div class="modal modal-lg">
       <div class="modalhead">
@@ -681,32 +725,45 @@
   </div>
 
   <script>
+    /* ========================================================================
+       AUTO-REFRESH CACHE SERVICE WORKER SAAT UPDATE KODE DI GITHUB
+       ======================================================================== */
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js?v=2020102a').then(reg => {
-        reg.update();
-        reg.onupdatefound = () => {
+      let swRefreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swRefreshing) return;
+        swRefreshing = true;
+        window.location.reload();
+      });
+
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+        reg.update().catch(() => {});
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
           if (!nw) return;
-          nw.onstatechange = () => {
+          nw.addEventListener('statechange', () => {
             if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-              window.location.reload();
+              notify('Memperbarui aplikasi ke versi terbaru…');
             }
-          };
-        };
+          });
+        });
       }).catch(() => {});
     }
 
     const STORAGE_CFG_KEY = 'wc_pwa_api_cfg_v1';
     const STORAGE_CACHE_PREFIX = 'wc_pwa_cache_';
     const STORAGE_THEME_KEY = 'wc_pwa_theme';
-    const BTC_USDT_REF_PRICE = 50000;
     const receiptMemoryCache = {};
 
     let allMonths = [], currentRows = [], filteredRows = [], editingRow = null, deletingRow = null, hasExistingReceipt = false, preparedReceipt = null;
-    let currentDash = {}, currentParams = {}, currentDailyRates = [], currentCashLogs = [], currentStats = {}, currentCloseStatus = {};
+    let currentDash = {}, currentParams = {}, currentDailyRates = [], currentCashLogs = [], currentStats = {}, currentCloseStatus = {}, currentBankBreakdown = [];
     let isSaving = false, activeQuickFilter = 'ALL', dashVisible = true;
     let currentPage = 1, pageSize = 10, activeLoadToken = 0;
     let uniquePartnerHistory = [];
+    let lastEditedCalcField = 'idr';
     const $ = id => document.getElementById(id);
 
     /* ========================================================================
@@ -1001,10 +1058,8 @@
       }
 
       try {
-        // 1x panggilan saja: langsung ambil daftar bulan + data bulan yang berkenaan
         let r = await call('boot', { preferredMonth: preferredCached });
         if (!r.ok) {
-          // Fallback otomatis jika Kode.gs belum di-deploy ulang
           const initRes = await call('init');
           if (!initRes.ok) throw new Error(initRes.error || 'Gagal inisialisasi.');
           allMonths = initRes.months || [];
@@ -1041,6 +1096,7 @@
       currentCashLogs = r.cashLogs || [];
       currentStats = r.stats || {};
       currentCloseStatus = r.closeStatus || {};
+      currentBankBreakdown = r.bankBreakdown || [];
       if (Array.isArray(r.recentPartners)) serverRecentPartners = r.recentPartners;
 
       rebuildPartnerHistory();
@@ -1055,6 +1111,7 @@
       }
 
       updateDashboard();
+      renderBankBreakdown();
       updateCalculatorInputs();
       renderDailyRates();
       updateCashBook();
@@ -1310,14 +1367,16 @@
       setCard('premi', true);
       setCard('adminBank', true);
 
+      // Progres Verified Merchant Bronze (Dinamis BTC/USDT + Completion Rate + Syarat Deposit 1.000 USDT)
       const doneOrders = Number(currentStats.totalDoneOrders || 0);
       const orderPct = Math.min(100, Math.round((doneOrders / 100) * 100));
       const remOrders = Math.max(0, 100 - doneOrders);
 
-      const btcUsdtRef = Number(currentStats.btcUsdtRef || BTC_USDT_REF_PRICE);
-      const targetUsdt02 = Math.round(0.2 * btcUsdtRef);
+      const btcUsdtLive = Number(currentStats.btcUsdtRef || 95000);
+      const btcSource = currentStats.btcSource || 'Binance Live';
+      const targetUsdt02 = Math.round(0.2 * btcUsdtLive);
       const liveKursVal = Number((d.liveKurs && d.liveKurs.raw) || 0) || Number(currentStats.latestSellRate || currentParams.sellPrice || 18500);
-      const btcIdrRate = Number(currentStats.btcIdrRate || Math.round(btcUsdtRef * liveKursVal));
+      const btcIdrRate = Number(currentStats.btcIdrRate || Math.round(btcUsdtLive * liveKursVal));
       const targetIdr02 = Math.round(0.2 * btcIdrRate);
       const volBtc = Number(currentStats.estVolBtc || 0);
       const volPct = Math.min(100, Math.round((volBtc / 0.2) * 100));
@@ -1329,10 +1388,26 @@
 
       $('mVolText').textContent = `${num(volBtc, 4)} / 0,2000 BTC (${volPct}%)`;
       $('mVolFill').style.width = `${volPct}%`;
-      $('mVolSub').textContent = `Volume ${rupiah(currVolIdr)} dari target ±${rupiah(targetIdr02)} (${num(targetUsdt02, 0)} USDT @ ${num(btcUsdtRef, 0)})`;
+      $('mVolSub').textContent = `Volume ${rupiah(currVolIdr)} dari target ±${rupiah(targetIdr02)} (${num(targetUsdt02, 0)} USDT @ ${num(btcUsdtLive, 0)} · ${btcSource})`;
 
-      $('mBadgeStatus').textContent = (doneOrders >= 100 && volBtc >= 0.2)
-        ? '✅ Memenuhi Syarat Apply Merchant!'
+      // Indikator Completion Rate & Syarat Deposit 1.000 USDT Funding Account
+      const compRate = Number(currentStats.completionRatePct ?? 100);
+      const compOk = compRate >= 95;
+      $('mCompVal').textContent = `${num(compRate, 1)}% (${doneOrders}/${Number(currentStats.totalRecordedOrders30 || doneOrders)})`;
+      $('mCompPill').className = `m-req-pill ${compOk ? 'ok' : 'warn'}`;
+      $('mCompBadge').textContent = compOk ? '✅ Aman (≥95%)' : '⚠️ Di bawah 95%';
+
+      const equityUsdt = Number(currentStats.estTotalUsdtEquity || parseUsdtAmount(d.stokUsdt ? d.stokUsdt.val : 0));
+      const depositOk = equityUsdt >= 1000;
+      const kurangUsdt = Math.max(0, 1000 - equityUsdt);
+      $('mDepositVal').textContent = `Aset setara ${num(equityUsdt, 1)} USDT`;
+      $('mDepositPill').className = `m-req-pill ${depositOk ? 'ok' : 'warn'}`;
+      $('mDepositBadge').textContent = depositOk
+        ? '✅ Siap Kunci 1.000 USDT'
+        : `⚠️ Perlu +${num(kurangUsdt, 0)} USDT lagi`;
+
+      $('mBadgeStatus').textContent = (doneOrders >= 100 && volBtc >= 0.2 && compOk && depositOk)
+        ? '✅ Semua Syarat Merchant Bronze Terpenuhi!'
         : `Progres: ${orderPct}% Order · ${volPct}% Volume`;
 
       const oToday = Number(currentStats.ordersToday || 0);
@@ -1355,6 +1430,33 @@
       } else {
         $('miniTrendBars').innerHTML = '<span class="muted" style="font-size:11px">Belum ada data kurs</span>';
       }
+    }
+
+    function renderBankBreakdown() {
+      const grid = $('bankRecapGrid');
+      if (!grid) return;
+      if (!currentBankBreakdown || !currentBankBreakdown.length) {
+        grid.innerHTML = '<div class="empty" style="grid-column:1/-1;padding:12px">Belum ada transaksi selesai per rekening pada bulan ini.</div>';
+        return;
+      }
+
+      grid.innerHTML = currentBankBreakdown.map(b => {
+        const isPrimary = b.bank === 'SeaBank';
+        const totalTx = Number(b.buyCount || 0) + Number(b.sellCount || 0);
+        const net = Number(b.netFlow || 0);
+        return `
+          <div class="bank-card ${isPrimary ? 'primary' : ''}">
+            <div class="bank-card-top">
+              <strong>${isPrimary ? '⭐ ' : '💳 '}${esc(b.bank)}</strong>
+              <span class="bank-badge">${totalTx} order</span>
+            </div>
+            <div class="bank-flow ${net >= 0 ? 'positive' : 'negative'}">${net >= 0 ? '+' : ''}${rupiah(net)}</div>
+            <div class="bank-meta">
+              Jual (${b.sellCount}x): <strong>+${rupiah(b.sellIdr)}</strong><br>
+              Beli (${b.buyCount}x): <strong>-${rupiah(b.buyIdr)}</strong>${b.adminFee > 0 ? `<br>Admin: -${rupiah(b.adminFee)}` : ''}
+            </div>
+          </div>`;
+      }).join('');
     }
 
     function openUsdtModal() {
@@ -1415,7 +1517,6 @@
 
     function updateCashBook() {
       const m = $('month').value;
-      const profitRaw = Number((currentDash.profit && currentDash.profit.raw) || 0);
       const initCap = Number(currentParams.initialCapital || 0);
       const stokUsdtVal = currentDash.stokUsdt ? currentDash.stokUsdt.val : '0 USDT';
       const usdtQty = parseUsdtAmount(stokUsdtVal);
@@ -1722,9 +1823,48 @@
       if (isDiff) $('orderStatus').value = 'false';
     }
 
+    /* ========================================================================
+       KALKULASI DUA ARAH: NOMINAL RUPIAH <-> JUMLAH USDT
+       ======================================================================== */
+    function syncFromIdr() {
+      lastEditedCalcField = 'idr';
+      const idr = Math.max(0, Number($('idr').value) || 0);
+      const rate = Math.max(0, Number($('rate').value) || 0);
+      if (idr > 0 && rate > 0) {
+        $('usdtQty').value = (idr / rate).toFixed(2);
+      } else {
+        $('usdtQty').value = '';
+      }
+      updateFormPreview();
+    }
+
+    function syncFromUsdt() {
+      lastEditedCalcField = 'usdt';
+      const qty = Math.max(0, Number($('usdtQty').value) || 0);
+      const rate = Math.max(0, Number($('rate').value) || 0);
+      if (qty > 0 && rate > 0) {
+        $('idr').value = Math.round(qty * rate);
+      } else {
+        $('idr').value = '';
+      }
+      updateFormPreview();
+    }
+
+    function syncFromRate() {
+      if (lastEditedCalcField === 'usdt') {
+        syncFromUsdt();
+      } else {
+        syncFromIdr();
+      }
+    }
+
     function updateFormPreview() {
-      const idr = Math.max(0, Number($('idr').value) || 0), rate = Math.max(0, Number($('rate').value) || 0);
-      const feePct = Math.max(0, Number(currentParams.makerFeePct ?? 0.1)) / 100;
+      const idr = Math.max(0, Number($('idr').value) || 0);
+      const rate = Math.max(0, Number($('rate').value) || 0);
+      const feePctNum = Math.max(0, Number(currentParams.makerFeePct ?? 0.1));
+      const feePct = feePctNum / 100;
+      $('prevFeeLabel').textContent = feePctNum.toFixed(2).replace('.', ',') + '%';
+
       if (idr > 0 && rate > 0) {
         const gross = idr / rate, fee = gross * feePct;
         $('prevGrossUsdt').textContent = gross.toFixed(2) + ' USDT';
@@ -1740,7 +1880,7 @@
     function fillLastRate() {
       const isSell = $('type').value === 'Jual USDT';
       $('rate').value = isSell ? (currentStats.latestSellRate || currentParams.sellPrice || 18555) : (currentStats.latestBuyRate || currentParams.buyPrice || 18435);
-      updateFormPreview();
+      syncFromRate();
     }
 
     function fillMaxSellIdr() {
@@ -1751,16 +1891,29 @@
       if (qty > 0) {
         const feePct = Math.max(0, Number(currentParams.makerFeePct ?? 0.1)) / 100;
         const safeSellQty = Math.floor((qty / (1 + feePct)) * 100) / 100;
+        $('usdtQty').value = safeSellQty.toFixed(2);
         $('idr').value = Math.floor(safeSellQty * rate);
+        lastEditedCalcField = 'usdt';
         updateFormPreview();
+      } else notify('Stok USDT aktif saat ini 0 USDT.', true);
+    }
+
+    function fillExactUsdtStock() {
+      $('type').value = 'Jual USDT';
+      if (!Number($('rate').value)) fillLastRate();
+      const qty = parseUsdtAmount(currentDash.stokUsdt ? currentDash.stokUsdt.val : '0');
+      if (qty > 0) {
+        $('usdtQty').value = qty.toFixed(2);
+        syncFromUsdt();
       } else notify('Stok USDT aktif saat ini 0 USDT.', true);
     }
 
     function newForm() {
       if (isSaving) return;
       editingRow = null; hasExistingReceipt = false; preparedReceipt = null;
+      lastEditedCalcField = 'idr';
       $('formTitle').textContent = 'Tambah Transaksi (' + $('month').value + ')';
-      ['partner', 'idr', 'rate', 'notes'].forEach(x => $(x).value = '');
+      ['partner', 'idr', 'usdtQty', 'rate', 'notes'].forEach(x => $(x).value = '');
       hidePartnerSuggestions();
       $('bank').value = 'SeaBank'; $('admin').value = '0';
       $('sender').selectedIndex = 0; $('senderWarnBanner').classList.add('hidden');
@@ -1780,10 +1933,12 @@
       editingRow = targetRow;
       hasExistingReceipt = x.hasReceipt;
       preparedReceipt = null;
+      lastEditedCalcField = 'idr';
       hidePartnerSuggestions();
       $('formTitle').textContent = 'Edit ' + x.orderId + ' (Baris #' + targetRow + ')';
       $('date').value = x.localInputDate || formatNowLocalInput();
       $('type').value = x.type; $('idr').value = x.idr; $('rate').value = x.rate;
+      $('usdtQty').value = (x.idr > 0 && x.rate > 0) ? (x.idr / x.rate).toFixed(2) : '';
       $('partner').value = x.partner; $('bank').value = x.bank; $('sender').value = x.senderStatus;
       $('senderWarnBanner').classList.toggle('hidden', !x.senderStatus || x.senderStatus.indexOf('Beda Nama') === -1);
       $('admin').value = x.adminFee; $('notes').value = x.notes; $('orderStatus').value = String(x.status);
